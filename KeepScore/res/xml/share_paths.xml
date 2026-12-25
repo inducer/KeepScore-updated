@@ -1,5 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
-    <external-path name="shares" path="keepscore/shares/" />
-    <external-path name="spreadsheets" path="keepscore/spreadsheets/" />
+    <cache-path name="attachments" path="attachments/" />
 </paths>

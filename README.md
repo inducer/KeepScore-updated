@@ -48,9 +48,15 @@ What's new in this fork
   (screen readers, automation tools, etc.) read the score text, because `TopDownGradientSpan`
   declared `ParcelableSpan` without implementing a newer internal method. It no longer
   declares that interface.
-- Targets Android 10 (API 29) to avoid the legacy-app launch warning on recent Android versions while retaining access to existing backup folders. The app still runs on Android 5.0 and up.
-- Backups and CSV exports keep their existing storage locations. Shared attachments use read-only `content://` URIs, and Android's job scheduler runs automatic backups after the next 4 a.m. as system conditions allow.
+- Targets Android 10 (API 29) to avoid the legacy-app launch warning on recent Android versions. The app still runs on Android 5.0 and up.
+- No storage permission is required. Manual backups use Android's file picker, and game shares and CSV exports grant the receiving app read-only access to the selected attachment.
 - The platform Material theme refreshes the action bar, dialogs, and common controls without moving them or changing gameplay.
+
+### Back up and restore games
+
+- **Backup** opens Android's file picker to save a `.xml.gz` backup wherever you choose.
+- **Restore** can restore an automatic snapshot or open **Browse files** to pick an existing `.xml` or `.xml.gz` backup. If there are no automatic snapshots, the file picker opens directly. For backups from older versions, look in `keepscore/backups` (KeepScore) or `keepscore2/backups` (KScore) in your device's shared storage. These files are not moved or deleted by the update.
+- Android's job scheduler still attempts an automatic backup after the next 4 a.m. after you open a game, as system conditions allow. New automatic backups are private to the app and are removed if you clear app data or uninstall. Use **Backup** for a copy you can keep or transfer.
 
 ### Two app variants
 

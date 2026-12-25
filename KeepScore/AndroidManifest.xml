@@ -6,11 +6,9 @@
     android:versionName="1.5.1" >
 
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
 
     <application
         android:icon="@drawable/icon"
-        android:requestLegacyExternalStorage="true"
         android:label="@string/CONSTANT_app_name"
         android:theme="@style/KeepScoreMainTheme" >
         <activity
@@ -30,8 +28,6 @@
 			    <category android:name="android.intent.category.DEFAULT" />
 			    <data android:mimeType="text/xml" />
 			    <data android:scheme="content"/>
-			    <data android:scheme="file" />
-			    <data android:host="*" />
   			</intent-filter>
         </activity>
         <activity

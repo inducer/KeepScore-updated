@@ -1,5 +1,6 @@
 package com.nolanlawson.keepscore;
 
+import java.io.IOException;
 import java.util.Calendar;
 import java.util.List;
 
@@ -13,9 +14,8 @@ import android.os.AsyncTask;
 
 import com.nolanlawson.keepscore.db.Game;
 import com.nolanlawson.keepscore.db.GameDBHelper;
-import com.nolanlawson.keepscore.helper.SdcardHelper;
-import com.nolanlawson.keepscore.helper.SdcardHelper.Format;
-import com.nolanlawson.keepscore.helper.SdcardHelper.Location;
+import com.nolanlawson.keepscore.helper.BackupFileHelper;
+import com.nolanlawson.keepscore.helper.BackupFileHelper.Format;
 import com.nolanlawson.keepscore.serialization.GamesBackup;
 import com.nolanlawson.keepscore.serialization.GamesBackupSerializer;
 import com.nolanlawson.keepscore.util.UtilLogger;
@@ -59,7 +59,7 @@ public class PeriodicAutomaticBackupService extends JobService {
             protected Void doInBackground(Void... ignored) {
                 try {
                     backUpGames();
-                } catch (RuntimeException e) {
+                } catch (IOException | RuntimeException e) {
                     log.e(e, "Couldn't create the automatic backup");
                 }
                 return null;
@@ -83,8 +83,8 @@ public class PeriodicAutomaticBackupService extends JobService {
         return true;
     }
 
-    private void backUpGames() {
-        String filename = SdcardHelper.createBackupFilename(Format.GZIP);
+    private void backUpGames() throws IOException {
+        String filename = BackupFileHelper.createBackupFilename(Format.GZIP);
         GameDBHelper dbHelper =  null;
         try {
             dbHelper = new GameDBHelper(this);
@@ -102,9 +102,8 @@ public class PeriodicAutomaticBackupService extends JobService {
             gamesBackup.setGames(games);
             
             String xmlData = GamesBackupSerializer.serialize(gamesBackup);
-            if (SdcardHelper.save(filename, Format.GZIP, Location.Backups, xmlData)) {
-                log.i("KeepScore backed up %d games to \"%s\".", games.size(), filename);
-            }
+            BackupFileHelper.saveAutomaticBackup(this, filename, xmlData);
+            log.i("KeepScore backed up %d games to \"%s\".", games.size(), filename);
         } finally {
             if (dbHelper != null) {
                 dbHelper.close();
