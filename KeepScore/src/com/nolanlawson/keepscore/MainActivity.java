@@ -1,10 +1,11 @@
 package com.nolanlawson.keepscore;
 
 import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -18,6 +19,8 @@ import java.util.TreeMap;
 
 import android.app.AlertDialog;
 import android.app.ProgressDialog;
+import android.content.ActivityNotFoundException;
+import android.content.ContentResolver;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
@@ -60,14 +63,12 @@ import com.nolanlawson.keepscore.db.Game;
 import com.nolanlawson.keepscore.db.GameDBHelper;
 import com.nolanlawson.keepscore.db.GameSummary;
 import com.nolanlawson.keepscore.db.PlayerScore;
+import com.nolanlawson.keepscore.helper.BackupFileHelper;
+import com.nolanlawson.keepscore.helper.BackupFileHelper.Format;
 import com.nolanlawson.keepscore.helper.GameActivityHelper;
 import com.nolanlawson.keepscore.helper.MailHelper;
 import com.nolanlawson.keepscore.helper.PreferenceHelper;
-import com.nolanlawson.keepscore.helper.SdcardHelper;
-import com.nolanlawson.keepscore.helper.SdcardHelper.Format;
-import com.nolanlawson.keepscore.helper.SdcardHelper.Location;
 import com.nolanlawson.keepscore.helper.ToastHelper;
-import com.nolanlawson.keepscore.helper.VersionHelper;
 import com.nolanlawson.keepscore.helper.WinStatsHelper;
 import com.nolanlawson.keepscore.serialization.GamesBackup;
 import com.nolanlawson.keepscore.serialization.GamesBackupSerializer;
@@ -80,6 +81,9 @@ import com.nolanlawson.keepscore.util.UtilLogger;
 import com.nolanlawson.keepscore.widget.CustomFastScrollView;
 
 public class MainActivity extends SherlockListActivity implements OnClickListener, OnItemLongClickListener {
+
+    private static final int CREATE_BACKUP = 1;
+    private static final int OPEN_BACKUP = 2;
 
     private static UtilLogger log = new UtilLogger(MainActivity.class);
 
@@ -104,14 +108,7 @@ public class MainActivity extends SherlockListActivity implements OnClickListene
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        // [build moderno] permite URIs file:// (backup/compartilhamento legado) com targetSdk 24+
-        android.os.StrictMode.setVmPolicy(new android.os.StrictMode.VmPolicy.Builder().build());
-        // [build moderno] permissao de armazenamento em runtime (Android 6+), usada por backups
-        if (android.os.Build.VERSION.SDK_INT >= 23
-                && checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                        != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[] { android.Manifest.permission.WRITE_EXTERNAL_STORAGE }, 1);
-        }
+
         log.d("onCreate()");
         
         setListAdapter(adapter);
@@ -233,22 +230,6 @@ public class MainActivity extends SherlockListActivity implements OnClickListene
             menuItem.setVisible(!selectedMode);
         }
         
-        if (!selectedMode) { // normal mode
-                
-            //
-            // hide certain menu items if we're in less than Froyo, because
-            // the XML Transformer stuff is only available in Froyo and above
-            //
-            MenuItem[] eclairIncompatibleMenuItems = new MenuItem[]{
-                    loadBackupMenuItem, saveBackupMenuItem, shareMenuItem};
-            boolean postFroyo = VersionHelper.getVersionSdkIntCompat() >= VersionHelper.VERSION_FROYO;
-    
-            for (MenuItem menuItem : eclairIncompatibleMenuItems) {
-                menuItem.setVisible(postFroyo);
-                menuItem.setEnabled(postFroyo);
-            }
-        }
-
         return true;
     }
 
@@ -273,7 +254,7 @@ public class MainActivity extends SherlockListActivity implements OnClickListene
             startActivity(aboutIntent);
             break;
         case R.id.menu_save_backup:
-            showSaveBackupDialog();
+            createBackupDocument();
             break;
         case R.id.menu_load_backup:
             showLoadBackupDialog();
@@ -329,8 +310,6 @@ public class MainActivity extends SherlockListActivity implements OnClickListene
                 public void onClick(DialogInterface dialog, int which) {
                     PreferenceHelper.setBooleanPreference(
                             R.string.CONSTANT_pref_initial_message, false, MainActivity.this);
-                    
-                    showLoadBackupDialogIfEmpty();
                 }
             })
             .show();
@@ -338,32 +317,6 @@ public class MainActivity extends SherlockListActivity implements OnClickListene
         
     }
     
-    /**
-     * If the user has 0 saved games and there are backups on the SD card, then most likely
-     * they would like to import those automatically backed-up games.
-     */
-    private void showLoadBackupDialogIfEmpty() {
-        
-        if (adapter.getCount() == 0 
-                && SdcardHelper.isAvailable()
-                && !SdcardHelper.list(Location.Backups).isEmpty()) {
-            
-            new AlertDialog.Builder(this)
-                .setCancelable(false)
-                .setTitle(R.string.menu_load_backup)
-                .setMessage(R.string.text_restore_initial)
-                .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(android.R.string.ok, new DialogInterface.OnClickListener() {
-                    
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        showLoadBackupDialog();
-                    }
-                })
-                .show();
-        }
-    }
-
     private void showShareDialog(final List<Integer> gameIds) {
         
         new AlertDialog.Builder(this)
@@ -375,36 +328,27 @@ public class MainActivity extends SherlockListActivity implements OnClickListene
                 .setPositiveButton(android.R.string.ok, new DialogInterface.OnClickListener() {
                     
                     public void onClick(DialogInterface dialog, int which) {
-                        // save the backup first, then send it as an email attachment, because
-                        // most of the time, the file cannot be read by another app unless it's
-                        // on the SD card
-                        // Also, we have to use XML because Gmail blocks zipped files for security.
-                        saveBackup(Format.XML, Location.Shares, gameIds, new Callback<String>() {
-                            
-                            public void onCallback(String filename) {
-                                sendBackupAsAttachment(filename, gameIds.size());
-                            }
-                        });
+                        saveBackup(gameIds, null);
                     }
                 })
                 .show();
     }
 
-    private void sendBackupAsAttachment(String filename, int gameCount) {
+    private void sendBackupAsAttachment(File file, int gameCount) {
         
         String subject = getResources().getQuantityString(R.plurals.text_share_mail_subject, gameCount,
                 gameCount);
         
-        MailHelper.sendAsAttachment(this, Uri.fromFile(SdcardHelper.getFile(filename, Location.Shares)), 
+        MailHelper.sendAsAttachment(this, file,
                 "text/xml", subject, getString(R.string.text_share_mail_body));
     }
     
-    private void sendSpreadsheetAsAttachment(String filename, int gameCount) {
+    private void sendSpreadsheetAsAttachment(File file, int gameCount) {
         
         String subject = getResources().getQuantityString(R.plurals.text_share_spreadsheet_subject, 
                 gameCount, gameCount);
         
-        MailHelper.sendAsAttachment(this, Uri.fromFile(SdcardHelper.getFile(filename, Location.Spreadsheets)), 
+        MailHelper.sendAsAttachment(this, file,
                 "text/csv", subject, getString(R.string.text_share_spreadsheet_body));
     }    
     
@@ -474,12 +418,12 @@ public class MainActivity extends SherlockListActivity implements OnClickListene
     private void exportToSpreadsheet(final List<Integer> gameIds) {
         
         final ProgressDialog progressDialog = showProgressDialog(R.string.text_loading_generic, 
-                gameIds.size() + 1); // plus one for saving the spreadsheet itself
+                gameIds.size());
         
-        new AsyncTask<Void, Void, String>(){
+        new AsyncTask<Void, Void, File>(){
 
             @Override
-            protected String doInBackground(Void... params) {
+            protected File doInBackground(Void... params) {
                 
                 List<Game> games = new ArrayList<Game>();
                 GameDBHelper dbHelper = null;
@@ -495,11 +439,15 @@ public class MainActivity extends SherlockListActivity implements OnClickListene
                     }
                 }
                 
-                String filename = SdcardHelper.createSpreadsheetFilename();
-                SdcardHelper.saveSpreadsheet(filename, games, MainActivity.this);
-                publishProgress((Void)null);
-                
-                return filename;
+                try {
+                    File attachment = BackupFileHelper.createAttachment(MainActivity.this,
+                            BackupFileHelper.createSpreadsheetFilename());
+                    BackupFileHelper.saveSpreadsheet(attachment, games, MainActivity.this);
+                    return attachment;
+                } catch (IOException e) {
+                    log.e(e, "Couldn't create CSV attachment");
+                    return null;
+                }
             }
 
             @Override
@@ -509,81 +457,68 @@ public class MainActivity extends SherlockListActivity implements OnClickListene
             }
             
             @Override
-            protected void onPostExecute(String filename) {
-                super.onPostExecute(filename);
+            protected void onPostExecute(File attachment) {
+                super.onPostExecute(attachment);
                 
                 progressDialog.dismiss();
-                sendSpreadsheetAsAttachment(filename, gameIds.size());
+                if (attachment != null) {
+                    sendSpreadsheetAsAttachment(attachment, gameIds.size());
+                } else {
+                    ToastHelper.showLong(MainActivity.this, R.string.toast_save_backup_failed);
+                }
             }            
             
         }.execute((Void)null);
     }
     
-    /**
-     * if the user opened up a games-20xxxxxxxxx.xml.gz file from a file browser, open it here.
-     * @param intent
-     */
-    private void loadBackupFileFromShare(final Intent intent) {
-        
-        if (intent == null || intent.getData() == null) {
-            return; // no intent data, so abort
+    private void loadBackupFileFromShare(Intent intent) {
+        if (intent != null && Intent.ACTION_VIEW.equals(intent.getAction())
+                && isContentUri(intent.getData())
+                && !uriIntentsConfirmedByUser.contains(intent.getDataString())) {
+            previewBackup(intent.getData(), true);
         }
-        
-        // this functionality is not supported in Eclair
-        if (VersionHelper.getVersionSdkIntCompat() < VersionHelper.VERSION_FROYO) {
-            return;
-        }
-        
-        if (uriIntentsConfirmedByUser.contains(intent.getDataString())) {
-            // user already dismissed or confirmed the dialog; no need to show it again
-            return;
-        }
-        
-        log.i("Received intent: %s", intent);
-        log.i("Received data: %s", intent.getData());
-        
-        GamesBackupSummary summary;
-        try {
-            summary = GamesBackupSerializer.readGamesBackupSummary(intent.getData(), Format.XML, getContentResolver());
-        } catch (Exception e) {
-            log.e(e, "Unexpected error loading %s", intent.getData());
-            ToastHelper.showLong(this, R.string.toast_error_with_backup);
-            return;
-        }
-        
-        final GamesBackupSummary finalSummary = summary;
-        
-        DisplayMetrics displayMetrics = new DisplayMetrics();
-        getWindowManager().getDefaultDisplay().getMetrics(displayMetrics);
-        
-        GamesBackupSummaryAdapter adapter =  new GamesBackupSummaryAdapter(this, displayMetrics, 
-                new ArrayList<GamesBackupSummary>(Collections.singleton(finalSummary)));
-
-        DialogInterface.OnClickListener onOk = new DialogInterface.OnClickListener() {
-            
-            public void onClick(DialogInterface dialog, int which) {
-                uriIntentsConfirmedByUser.add(intent.getDataString());
-                loadBackup(finalSummary, intent.getData(), Format.XML);
-            }
-        };
-        
-        DialogInterface.OnClickListener onCancel = new DialogInterface.OnClickListener() {
-            
-            public void onClick(DialogInterface dialog, int which) {
-                uriIntentsConfirmedByUser.add(intent.getDataString());
-            }
-        };
-        
-        new AlertDialog.Builder(this)
-                .setCancelable(true)
-                .setTitle(R.string.title_choose_backup)
-                .setNegativeButton(android.R.string.cancel, onCancel)
-                .setPositiveButton(android.R.string.ok, onOk)
-                .setAdapter(adapter, onOk)
-                .show();
-        
     }
-    
+
+    private static boolean isContentUri(Uri uri) {
+        return uri != null && ContentResolver.SCHEME_CONTENT.equals(uri.getScheme());
+    }
+
+    private void previewBackup(final Uri uri, final boolean fromShare) {
+        new AsyncTask<Void, Void, GamesBackupSummary>() {
+            @Override
+            protected GamesBackupSummary doInBackground(Void... ignored) {
+                try {
+                    return GamesBackupSerializer.readGamesBackupSummary(uri, getContentResolver());
+                } catch (RuntimeException e) {
+                    log.e(e, "Couldn't read backup summary");
+                    return null;
+                }
+            }
+
+            @Override
+            protected void onPostExecute(GamesBackupSummary summary) {
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                if (summary == null) {
+                    ToastHelper.showLong(MainActivity.this, R.string.toast_error_with_backup);
+                    return;
+                }
+                DialogInterface.OnClickListener restore = (dialog, which) -> loadBackup(summary, uri);
+                AlertDialog dialog = new AlertDialog.Builder(MainActivity.this)
+                        .setTitle(R.string.title_choose_backup)
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .setPositiveButton(android.R.string.ok, restore)
+                        .setAdapter(backupSummaryAdapter(Collections.singletonList(summary)), restore)
+                        .create();
+                if (fromShare) {
+                    dialog.setOnDismissListener(ignored -> uriIntentsConfirmedByUser.add(uri.toString()));
+                }
+                dialog.show();
+            }
+        }.execute();
+    }
+
     private void setUpWidgets() {
 
         newGameButton = (Button) findViewById(R.id.button_new_game);
@@ -602,110 +537,127 @@ public class MainActivity extends SherlockListActivity implements OnClickListene
         spacerView = findViewById(R.id.view_spacer);
     }
 
-    private void showSaveBackupDialog() {
-
+    private void createBackupDocument() {
         if (adapter.isEmpty()) {
             ToastHelper.showShort(this, R.string.toast_no_saved_games);
             return;
         }
-
-        final List<Integer> gameIds = getAllGameIds();
-
-        String message = getResources().getQuantityString(
-                R.plurals.text_save_backup,
-                gameIds.size(), gameIds.size());
-
-        new AlertDialog.Builder(this).setCancelable(true).setTitle(R.string.menu_save_backup).setMessage(message)
-                .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(android.R.string.ok, new DialogInterface.OnClickListener() {
-
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        dialog.dismiss();
-                        saveBackup(Format.GZIP, Location.Backups, gameIds, new Callback<String>() {
-
-                            public void onCallback(String filename) {
-                                String message = getResources().getQuantityString(
-                                                R.plurals.text_save_backup_succeeded, gameIds.size(), 
-                                                gameIds.size(), filename);
-                                new AlertDialog.Builder(MainActivity.this)
-                                        .setCancelable(true)
-                                        .setTitle(R.string.title_success)
-                                        .setMessage(message)
-                                        .setPositiveButton(android.R.string.ok, null)
-                                        .show();
-                                
-                            }
-                        });
-                    }
-                }).show();
-
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("application/gzip")
+                .putExtra(Intent.EXTRA_TITLE, BackupFileHelper.createBackupFilename(Format.GZIP));
+        startDocumentPicker(intent, CREATE_BACKUP);
     }
 
-    private void saveBackup(final Format format, final Location location,
-            final List<Integer> gameIds, final Callback<String> onSuccessWithFilename) {
+    private void openBackupDocument() {
+        // Older providers may label XML or gzip backups as generic binary files.
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("*/*");
+        startDocumentPicker(intent, OPEN_BACKUP);
+    }
 
-        if (!SdcardHelper.isAvailable()) {
-            ToastHelper.showLong(this, R.string.toast_no_sdcard);
+    private void startDocumentPicker(Intent intent, int requestCode) {
+        try {
+            startActivityForResult(intent, requestCode);
+        } catch (ActivityNotFoundException e) {
+            ToastHelper.showLong(this, R.string.toast_no_document_picker);
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (resultCode != RESULT_OK || data == null || !isContentUri(data.getData())) {
             return;
         }
-        
-        final String filename = SdcardHelper.createBackupFilename(format);
+        if (requestCode == CREATE_BACKUP) {
+            // Results can arrive before onResume has repopulated the adapter.
+            List<Integer> ids = new ArrayList<Integer>();
+            for (GameSummary game : getAllGames()) {
+                ids.add(game.getId());
+            }
+            saveBackup(ids, data.getData());
+        } else if (requestCode == OPEN_BACKUP) {
+            previewBackup(data.getData(), false);
+        }
+    }
 
+    // A null destination means we're creating a private attachment instead of exporting a backup.
+    private void saveBackup(final List<Integer> gameIds, final Uri destination) {
+        final Format format = destination == null ? Format.XML : Format.GZIP;
         final ProgressDialog progressDialog = showProgressDialog(R.string.text_saving, gameIds.size());
 
-        new AsyncTask<Void, Void, Boolean>() {
+        new AsyncTask<Void, Void, String>() {
+            private File attachment;
 
             @Override
-            protected Boolean doInBackground(Void... params) {
-                
-                List<Game> games = new ArrayList<Game>();
-                GameDBHelper dbHelper = null;
+            protected String doInBackground(Void... params) {
                 try {
-                    dbHelper = new GameDBHelper(MainActivity.this);
-                    for (Integer gameId : gameIds) {
-                        
-                        Game game = dbHelper.findGameById(gameId);
-                        games.add(game);
-                        publishProgress((Void) null);
-                    }
-                } finally {
-                    if (dbHelper != null) {
+                    List<Game> games = new ArrayList<Game>();
+                    GameDBHelper dbHelper = new GameDBHelper(MainActivity.this);
+                    try {
+                        for (Integer gameId : gameIds) {
+                            games.add(dbHelper.findGameById(gameId));
+                            publishProgress((Void) null);
+                        }
+                    } finally {
                         dbHelper.close();
                     }
+
+                    String filename = destination == null ? null
+                            : BackupFileHelper.displayName(getContentResolver(), destination);
+                    if (TextUtils.isEmpty(filename)) {
+                        filename = BackupFileHelper.createBackupFilename(format);
+                    }
+                    GamesBackup gamesBackup = new GamesBackup();
+                    gamesBackup.setVersion(GamesBackupSerializer.CURRENT_VERSION);
+                    gamesBackup.setDateSaved(System.currentTimeMillis());
+                    gamesBackup.setAutomatic(false);
+                    gamesBackup.setGameCount(games.size());
+                    gamesBackup.setGames(games);
+                    gamesBackup.setFilename(filename);
+                    String xmlData = GamesBackupSerializer.serialize(gamesBackup);
+
+                    if (destination == null) {
+                        attachment = BackupFileHelper.createAttachment(MainActivity.this, filename);
+                        BackupFileHelper.writeBackup(new FileOutputStream(attachment), format, xmlData);
+                    } else {
+                        BackupFileHelper.writeBackup(getContentResolver().openOutputStream(destination, "wt"),
+                                format, xmlData);
+                    }
+                    return filename;
+                } catch (IOException | RuntimeException e) {
+                    log.e(e, "Couldn't save backup");
+                    return null;
                 }
-
-                GamesBackup gamesBackup = new GamesBackup();
-                gamesBackup.setVersion(GamesBackupSerializer.CURRENT_VERSION);
-                gamesBackup.setDateSaved(System.currentTimeMillis());
-                gamesBackup.setAutomatic(false);
-                gamesBackup.setGameCount(games.size());
-                gamesBackup.setGames(games);
-                gamesBackup.setFilename(filename);
-                String xmlData = GamesBackupSerializer.serialize(gamesBackup);
-
-                return SdcardHelper.save(filename, format, location, xmlData);
             }
 
             @Override
-            protected void onPostExecute(Boolean result) {
-                super.onPostExecute(result);
-                if (result) {
-                    onSuccessWithFilename.onCallback(filename);
-                } else {
-                    ToastHelper.showLong(MainActivity.this, R.string.toast_save_backup_failed);
-                }
+            protected void onPostExecute(String filename) {
                 progressDialog.dismiss();
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                if (filename == null) {
+                    ToastHelper.showLong(MainActivity.this, R.string.toast_save_backup_failed);
+                } else if (attachment != null) {
+                    sendBackupAsAttachment(attachment, gameIds.size());
+                } else {
+                    new AlertDialog.Builder(MainActivity.this)
+                            .setTitle(R.string.title_success)
+                            .setMessage(getResources().getQuantityString(R.plurals.text_save_backup_succeeded,
+                                    gameIds.size(), gameIds.size(), filename))
+                            .setPositiveButton(android.R.string.ok, null)
+                            .show();
+                }
             }
 
             @Override
             protected void onProgressUpdate(Void... values) {
-                super.onProgressUpdate(values);
                 progressDialog.incrementProgressBy(1);
             }
-
-        }.execute((Void) null);
-
+        }.execute();
     }
 
     private ProgressDialog showProgressDialog(int titleResId, int max) {
@@ -722,96 +674,71 @@ public class MainActivity extends SherlockListActivity implements OnClickListene
     }
 
     private void showLoadBackupDialog() {
-
-        if (!SdcardHelper.isAvailable()) {
-            ToastHelper.showLong(this, R.string.toast_no_sdcard);
+        final File[] backups = BackupFileHelper.listAutomaticBackups(this);
+        if (backups.length == 0) {
+            openBackupDocument();
             return;
         }
 
-        final List<String> backups = SdcardHelper.list(Location.Backups);
-        
-        if (backups.isEmpty()) {
-            ToastHelper.showShort(this, R.string.toast_no_backups);
-            return;
-        }
-        
-        final ProgressDialog progressDialog = showProgressDialog(R.string.text_loading_generic, backups.size());
-        
-        // show progress dialog to avoid jankiness
-        new AsyncTask<Void, Void, List<GamesBackupSummary>>(){
+        final ProgressDialog progressDialog = showProgressDialog(R.string.text_loading_generic, backups.length);
+        new AsyncTask<Void, Void, List<GamesBackupSummary>>() {
+            private final Map<GamesBackupSummary, Uri> sources = new HashMap<GamesBackupSummary, Uri>();
 
             @Override
-            protected List<GamesBackupSummary> doInBackground(Void... params) {
+            protected List<GamesBackupSummary> doInBackground(Void... ignored) {
                 List<GamesBackupSummary> summaries = new ArrayList<GamesBackupSummary>();
-
-                // fetch the summaries only, so that we don't have to read the entire XML file for each one
-                for (String backup : backups) {
-                    File file = SdcardHelper.getFile(backup, Location.Backups);
-                    Uri uri = Uri.fromFile(file);
-                    
-                    Format format = file.getName().endsWith(".gz") ? Format.GZIP : Format.XML;
-                    
-                    GamesBackupSummary summary = GamesBackupSerializer.readGamesBackupSummary(
-                            uri, format, getContentResolver());
-                    summaries.add(summary);
-                    
-                    publishProgress((Void)null);
-                }
-
-                // show most recent ones first
-                Collections.sort(summaries, new Comparator<GamesBackupSummary>(){
-
-                    public int compare(GamesBackupSummary lhs, GamesBackupSummary rhs) {
-                        return Long.valueOf(rhs.getDateSaved()).compareTo(lhs.getDateSaved());
+                for (File backup : backups) {
+                    Uri uri = Uri.fromFile(backup);
+                    try {
+                        GamesBackupSummary summary = GamesBackupSerializer.readGamesBackupSummary(uri,
+                                getContentResolver());
+                        summaries.add(summary);
+                        sources.put(summary, uri);
+                    } catch (RuntimeException e) {
+                        log.e(e, "Skipping unreadable automatic backup");
                     }
-                });
-                
+                    publishProgress((Void) null);
+                }
+                Collections.sort(summaries, (a, b) -> Long.compare(b.getDateSaved(), a.getDateSaved()));
                 return summaries;
             }
 
             @Override
             protected void onProgressUpdate(Void... values) {
-                super.onProgressUpdate(values);
                 progressDialog.incrementProgressBy(1);
             }
 
             @Override
-            protected void onPostExecute(List<GamesBackupSummary> result) {
-                super.onPostExecute(result);
+            protected void onPostExecute(final List<GamesBackupSummary> summaries) {
                 progressDialog.dismiss();
-                showLoadBackupDialogFinished(result);
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                if (summaries.isEmpty()) {
+                    ToastHelper.showLong(MainActivity.this, R.string.toast_error_with_backup);
+                    openBackupDocument();
+                    return;
+                }
+                new AlertDialog.Builder(MainActivity.this)
+                        .setTitle(R.string.title_choose_backup)
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .setNeutralButton(R.string.button_browse_backups, (dialog, which) -> openBackupDocument())
+                        .setAdapter(backupSummaryAdapter(summaries), (dialog, which) -> {
+                            GamesBackupSummary summary = summaries.get(which);
+                            loadBackup(summary, sources.get(summary));
+                        })
+                        .show();
             }
-            
-        }.execute((Void)null);
+        }.execute();
     }
 
-    private void showLoadBackupDialogFinished(List<GamesBackupSummary> summaries) {
+    private GamesBackupSummaryAdapter backupSummaryAdapter(List<GamesBackupSummary> summaries) {
         DisplayMetrics displayMetrics = new DisplayMetrics();
         getWindowManager().getDefaultDisplay().getMetrics(displayMetrics);
-        
-        final GamesBackupSummaryAdapter adapter =  new GamesBackupSummaryAdapter(MainActivity.this,
-                displayMetrics, summaries);
-
-        new AlertDialog.Builder(MainActivity.this)
-                .setCancelable(true)
-                .setTitle(R.string.title_choose_backup)
-                .setNegativeButton(android.R.string.cancel, null)
-                .setAdapter(adapter, new DialogInterface.OnClickListener() {
-
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-
-                        GamesBackupSummary summary = adapter.getItem(which);
-                        
-                        Uri uri = Uri.fromFile(SdcardHelper.getFile(summary.getFilename(), Location.Backups));
-                        Format format = summary.getFilename().endsWith(".gz") ? Format.GZIP : Format.XML;
-                        
-                        loadBackup(summary, uri, format);
-                    }
-                }).show();        
+        return new GamesBackupSummaryAdapter(this, displayMetrics, summaries);
     }
 
-    private void loadBackup(final GamesBackupSummary summary, final Uri uri, final Format format) {
+    private void loadBackup(final GamesBackupSummary summary, final Uri uri) {
 
         final ProgressDialog progressDialog = showProgressDialog(R.string.text_loading, summary.getGameCount());
 
@@ -819,7 +746,7 @@ public class MainActivity extends SherlockListActivity implements OnClickListene
 
             @Override
             protected LoadGamesBackupResult doInBackground(Void... params) {
-                return loadBackupInBackground(uri, format, new Runnable() {
+                return loadBackupInBackground(uri, new Runnable() {
 
                     @Override
                     public void run() {
@@ -866,14 +793,14 @@ public class MainActivity extends SherlockListActivity implements OnClickListene
                 .setPositiveButton(android.R.string.ok, null).show();
     }
 
-    private LoadGamesBackupResult loadBackupInBackground(Uri uri, Format format, Runnable onProgress) {
+    private LoadGamesBackupResult loadBackupInBackground(Uri uri, Runnable onProgress) {
 
         // use the start date as a unique identifier; it's a
         // millisecond-timestamp, so it should work
 
         GamesBackup gamesBackup;
         try {
-            String xmlData = SdcardHelper.open(uri, format, getContentResolver());
+            String xmlData = BackupFileHelper.readBackup(getContentResolver(), uri);
             gamesBackup = GamesBackupSerializer.deserialize(xmlData);
         } catch (Exception e) {
             log.e(e, "unexpected");

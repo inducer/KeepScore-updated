@@ -144,7 +144,7 @@ LibreOffice, ou Google Docs.</string>
     </plurals>
     <string name="text_share_mail_body">Veuillez trouver joint un fichier backup de KeepScore.\
 \n\nPour importer dans KeepScore, il faut simplement ouvrir la pièce joint avec votre appli email préférée.\
-\n\nSi jamais, vous pouvez également sauvegarder le fichier sous /sdcard/keepscore/backups et sélectionner \
+\n\nSi jamais, vous pouvez également enregistrer le fichier à l’emplacement de votre choix et sélectionner \
 \"Importer\" depuis le menu principal de KeepScore.\
 \n\nPour télécharger KeepScore, veuillez aller sur \
 https://play.google.com/store/apps/details?id=com.nolanlawson.keepscore .</string>
