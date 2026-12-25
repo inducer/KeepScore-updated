@@ -51,7 +51,10 @@
     <color name="orange_2">#FFff9000</color>
     <color name="yellow_1">#FFfbad00</color>
     <color name="yellow_2">#FFffc600</color>
-    <color name="emphasis">#31b6e7</color>
+    <color name="emphasis">#19658F</color>
+    <color name="app_surface">#F7F9FC</color>
+    <color name="toolbar_surface">#E3EDF7</color>
+    <color name="system_bar">#233D56</color>
     <color name="bg_gray">#cecbce</color>
     <color name="dark_divider">#33cccccc</color>
     

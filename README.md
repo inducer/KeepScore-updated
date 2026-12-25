@@ -48,7 +48,9 @@ What's new in this fork
   (screen readers, automation tools, etc.) read the score text, because `TopDownGradientSpan`
   declared `ParcelableSpan` without implementing a newer internal method. It no longer
   declares that interface.
-- Runtime storage permission and legacy `file://` URIs, so backups keep working on newer Android.
+- Targets Android 10 (API 29) to avoid the legacy-app launch warning on recent Android versions while retaining access to existing backup folders. The app still runs on Android 5.0 and up.
+- Backups and CSV exports keep their existing storage locations. Shared attachments use read-only `content://` URIs, and Android's job scheduler runs automatic backups after the next 4 a.m. as system conditions allow.
+- The platform Material theme refreshes the action bar, dialogs, and common controls without moving them or changing gameplay.
 
 ### Two app variants
 
@@ -82,7 +84,7 @@ Requirements:
 
 - JDK 17 or newer (tested with JDK 21)
 - Gradle 8.x (tested with 8.12.1) and the Android Gradle Plugin 8.2.2
-- Android SDK with platform 34 (`compileSdk 34`; `minSdk 21`, `targetSdk 24`)
+- Android SDK with platform 34 (`compileSdk 34`; `minSdk 21`, `targetSdk 29`)
 
 Create a `local.properties` file in the repository root pointing to your Android SDK
 (this file is git-ignored):
@@ -111,8 +113,8 @@ adb install -r KeepScore/build/outputs/apk/original/debug/KeepScore-original-deb
 adb install -r KeepScore/build/outputs/apk/two/debug/KeepScore-two-debug.apk
 ```
 
-Dependencies are resolved from Maven Central / JitPack (AmbilWarna color picker), plus a
-patched ActionBarSherlock AAR checked in at `patched-abs/`.
+Dependencies are resolved from Google Maven (AndroidX), Maven Central, and JitPack
+(AmbilWarna color picker). The patched ActionBarSherlock AAR is checked in at `patched-abs/`.
 
 ### Legacy Maven build (original project, unmaintained)
 

@@ -7,7 +7,8 @@ android {
     defaultConfig {
         applicationId 'com.nolanlawson.keepscore'
         minSdk 21
-        targetSdk 24
+        // Keep existing shared backup folders accessible until they can be migrated.
+        targetSdk 29
         versionCode 28
         versionName '1.5.1'
     }
@@ -49,4 +50,5 @@ dependencies {
     implementation files('../patched-abs/actionbarsherlock-4.4.0-patched.aar')
     implementation 'com.google.android:support-v4:r7'
     implementation 'com.github.yukuku:ambilwarna:2.0.1'
+    implementation 'androidx.core:core:1.13.1'
 }

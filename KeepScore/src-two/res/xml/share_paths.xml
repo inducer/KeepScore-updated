@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <external-path name="shares" path="keepscore2/shares/" />
+    <external-path name="spreadsheets" path="keepscore2/spreadsheets/" />
+</paths>

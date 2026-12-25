@@ -104,8 +104,7 @@ public class MainActivity extends SherlockListActivity implements OnClickListene
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        // [build moderno] permite URIs file:// (backup/compartilhamento legado) com targetSdk 24+
-        android.os.StrictMode.setVmPolicy(new android.os.StrictMode.VmPolicy.Builder().build());
+
         // [build moderno] permissao de armazenamento em runtime (Android 6+), usada por backups
         if (android.os.Build.VERSION.SDK_INT >= 23
                 && checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
@@ -395,7 +394,7 @@ public class MainActivity extends SherlockListActivity implements OnClickListene
         String subject = getResources().getQuantityString(R.plurals.text_share_mail_subject, gameCount,
                 gameCount);
         
-        MailHelper.sendAsAttachment(this, Uri.fromFile(SdcardHelper.getFile(filename, Location.Shares)), 
+        MailHelper.sendAsAttachment(this, SdcardHelper.getFile(filename, Location.Shares),
                 "text/xml", subject, getString(R.string.text_share_mail_body));
     }
     
@@ -404,7 +403,7 @@ public class MainActivity extends SherlockListActivity implements OnClickListene
         String subject = getResources().getQuantityString(R.plurals.text_share_spreadsheet_subject, 
                 gameCount, gameCount);
         
-        MailHelper.sendAsAttachment(this, Uri.fromFile(SdcardHelper.getFile(filename, Location.Spreadsheets)), 
+        MailHelper.sendAsAttachment(this, SdcardHelper.getFile(filename, Location.Spreadsheets),
                 "text/csv", subject, getString(R.string.text_share_spreadsheet_body));
     }    
     
