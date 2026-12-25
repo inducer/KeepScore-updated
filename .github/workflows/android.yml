@@ -1,0 +1,98 @@
+name: Android APKs
+
+on:
+  push:
+    # branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    env:
+      APK_BUILD_TYPE: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && 'release' || 'debug' }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '8.12.1'
+
+      - name: Install Android SDK packages
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0"'
+
+      - name: Build both APK flavors
+        shell: bash
+        run: gradle --no-daemon ":KeepScore:assemble${APK_BUILD_TYPE^}"
+
+      - name: Collect debug APKs
+        if: env.APK_BUILD_TYPE == 'debug'
+        shell: bash
+        run: |
+          mkdir apks
+          cp KeepScore/build/outputs/apk/{original,two}/debug/*.apk apks/
+
+      - name: Sign and verify release APKs
+        if: env.APK_BUILD_TYPE == 'release'
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          : "${KEYSTORE_BASE64:?Set the ANDROID_KEYSTORE_BASE64 secret}"
+          : "${KEYSTORE_PASSWORD:?Set the ANDROID_KEYSTORE_PASSWORD secret}"
+          : "${KEY_ALIAS:?Set the ANDROID_KEY_ALIAS secret}"
+
+          work_dir=$(mktemp -d)
+          trap 'rm -rf -- "$work_dir"' EXIT
+          keystore="$work_dir/keepscore.p12"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$keystore"
+
+          build_tools="$ANDROID_HOME/build-tools/34.0.0"
+          mkdir apks
+          for flavor in original two; do
+            unsigned="KeepScore/build/outputs/apk/$flavor/release/KeepScore-$flavor-release-unsigned.apk"
+            aligned="$work_dir/$flavor-aligned.apk"
+            signed="apks/KeepScore-$flavor-release.apk"
+            "$build_tools/zipalign" 4 "$unsigned" "$aligned"
+            "$build_tools/apksigner" sign --ks "$keystore" --ks-type PKCS12 \
+              --ks-key-alias "$KEY_ALIAS" --ks-pass env:KEYSTORE_PASSWORD \
+              --key-pass env:KEYSTORE_PASSWORD --out "$signed" "$aligned"
+            "$build_tools/apksigner" verify "$signed"
+          done
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: keepscore-apks
+          path: apks/*.apk
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: keepscore-apks
+          path: apks
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release create --verify-tag --title "$GITHUB_REF_NAME" --generate-notes -- "$GITHUB_REF_NAME" apks/*.apk
