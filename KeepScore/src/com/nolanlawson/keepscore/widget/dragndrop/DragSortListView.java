@@ -34,7 +34,6 @@ import android.graphics.Canvas;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
-import android.os.Environment;
 import android.os.SystemClock;
 import android.util.AttributeSet;
 import android.util.Log;
@@ -1558,8 +1557,7 @@ public class DragSortListView extends ListView {
 		private HashMap<String, Integer> mInts = new HashMap<String, Integer>();
 
 		public StateTracker() {
-			File root = Environment.getExternalStorageDirectory();
-      mFile = new File(root, "dslv_state.txt");
+			mFile = new File(getContext().getCacheDir(), "dslv_state.txt");
 
 			if (!mFile.exists()) {
 				try {

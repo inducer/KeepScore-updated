@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/root_relative_layout"
-    android:background="@drawable/abs__list_selector_holo_light"    
+    android:background="?android:attr/selectableItemBackground"
     android:layout_height="wrap_content"
     android:layout_width="fill_parent"
     android:paddingLeft="2dp"

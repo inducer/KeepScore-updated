@@ -135,7 +135,7 @@
     </plurals>
     <string name="text_share_mail_body">このメールにKeepScoreのバックアップファイルの添付があります。\
 \n\nKeepScoreにインポートするために、このファイルをどのメールのアプリでも使って開けてください。\
-\n\nその方法は無理だったら、/sdcard/keepscore/backupsにファイルを保存して、その後KeepScoreのメーンメニューで「インポート」をタッチしてください。\
+\n\nその方法は無理だったら、任意の場所にファイルを保存して、その後KeepScoreのメーンメニューで「インポート」をタッチしてください。\
 \n\nKeepScoreをダウンロードするために、ここにクリックしてください：　\
 https://play.google.com/store/apps/details?id=com.nolanlawson.keepscore 。</string>
     <string name="text_undo_last">最後の点を削除</string>

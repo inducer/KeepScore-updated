@@ -48,7 +48,15 @@ What's new in this fork
   (screen readers, automation tools, etc.) read the score text, because `TopDownGradientSpan`
   declared `ParcelableSpan` without implementing a newer internal method. It no longer
   declares that interface.
-- Runtime storage permission and legacy `file://` URIs, so backups keep working on newer Android.
+- Targets Android 10 (API 29) to avoid the legacy-app launch warning on recent Android versions. The app still runs on Android 5.0 and up.
+- No storage permission is required. Manual backups use Android's file picker, and game shares and CSV exports grant the receiving app read-only access to the selected attachment.
+- The platform Material theme refreshes the action bar, dialogs, and common controls without moving them or changing gameplay.
+
+### Back up and restore games
+
+- **Backup** opens Android's file picker to save a `.xml.gz` backup wherever you choose.
+- **Restore** can restore an automatic snapshot or open **Browse files** to pick an existing `.xml` or `.xml.gz` backup. If there are no automatic snapshots, the file picker opens directly. For backups from older versions, look in `keepscore/backups` (KeepScore) or `keepscore2/backups` (KScore) in your device's shared storage. These files are not moved or deleted by the update.
+- Android's job scheduler still attempts an automatic backup after the next 4 a.m. after you open a game, as system conditions allow. New automatic backups are private to the app and are removed if you clear app data or uninstall. Use **Backup** for a copy you can keep or transfer.
 
 ### Two app variants
 
@@ -82,7 +90,7 @@ Requirements:
 
 - JDK 17 or newer (tested with JDK 21)
 - Gradle 8.x (tested with 8.12.1) and the Android Gradle Plugin 8.2.2
-- Android SDK with platform 34 (`compileSdk 34`; `minSdk 21`, `targetSdk 24`)
+- Android SDK with platform 34 (`compileSdk 34`; `minSdk 21`, `targetSdk 29`)
 
 Create a `local.properties` file in the repository root pointing to your Android SDK
 (this file is git-ignored):
@@ -111,8 +119,8 @@ adb install -r KeepScore/build/outputs/apk/original/debug/KeepScore-original-deb
 adb install -r KeepScore/build/outputs/apk/two/debug/KeepScore-two-debug.apk
 ```
 
-Dependencies are resolved from Maven Central / JitPack (AmbilWarna color picker), plus a
-patched ActionBarSherlock AAR checked in at `patched-abs/`.
+Dependencies are resolved from Google Maven (AndroidX), Maven Central, and JitPack
+(AmbilWarna color picker). The patched ActionBarSherlock AAR is checked in at `patched-abs/`.
 
 ### Legacy Maven build (original project, unmaintained)
 

@@ -16,7 +16,7 @@ public enum ColorScheme {
 
     Light(
             R.color.card_background, R.color.card_text_color, R.color.blue_1, R.color.green,
-            R.color.red, R.drawable.btn_default_holo_light, R.color.card_divider, R.drawable.card_shape,
+            R.color.red, R.drawable.button_surface, R.color.card_divider, R.drawable.card_shape,
             R.drawable.bubbly_background_1, 
             android.R.color.primary_text_dark_nodisable,
             Typeface.DEFAULT),

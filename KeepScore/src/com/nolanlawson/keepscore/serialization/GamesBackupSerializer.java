@@ -2,14 +2,11 @@ package com.nolanlawson.keepscore.serialization;
 
 import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.io.StringWriter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.zip.GZIPInputStream;
 
 import org.xmlpull.v1.XmlPullParser;
 import org.xmlpull.v1.XmlPullParserException;
@@ -23,7 +20,7 @@ import android.util.Xml;
 import com.nolanlawson.keepscore.db.Delta;
 import com.nolanlawson.keepscore.db.Game;
 import com.nolanlawson.keepscore.db.PlayerScore;
-import com.nolanlawson.keepscore.helper.SdcardHelper.Format;
+import com.nolanlawson.keepscore.helper.BackupFileHelper;
 import com.nolanlawson.keepscore.helper.PlayerColor;
 import com.nolanlawson.keepscore.helper.XmlHelper;
 import com.nolanlawson.keepscore.util.CollectionUtil;
@@ -76,88 +73,70 @@ public class GamesBackupSerializer {
 
     /**
      * Don't read the entire file; just read the game count and other basic, summarized information.
-     * 
-     * @param backupFilename
-     * @return
      */
     @SuppressWarnings("incomplete-switch")
-    public static GamesBackupSummary readGamesBackupSummary(Uri uri, Format format, ContentResolver contentResolver) {
-        
-        GamesBackupSummary result = new GamesBackupSummary();
-        
-        int infoReceived = 0;
-        
-        try {
+    public static GamesBackupSummary readGamesBackupSummary(Uri uri, ContentResolver contentResolver) {
 
-            XmlPullParser parser = null;
-            BufferedReader reader = null;
-            int parserEvent = -1;
-            try {
-                XmlPullParserFactory parserFactory = XmlPullParserFactory.newInstance();
-                parser = parserFactory.newPullParser();
-                InputStream inputStream = contentResolver.openInputStream(uri);
-                if (format == Format.GZIP) { // new, gzipped format
-                    inputStream = new GZIPInputStream(inputStream);
-                }
-                reader = new BufferedReader(new InputStreamReader(inputStream, "UTF-8"), 0x1000);
-                parser.setInput(reader);
-                parserEvent = parser.getEventType();
-                Tag tag = null;
-                String text = null;
-                
-                while (parserEvent != XmlPullParser.END_DOCUMENT) {
-                    parserEvent = parser.next();
-                    switch (parserEvent) {
-                        case XmlPullParser.START_TAG:
-                            tag = Tag.valueOf(parser.getName());
-                            break;
-                        case XmlPullParser.TEXT:
-                            text = parser.getText();
-                            break;
-                        case XmlPullParser.END_TAG:
-                            switch (tag) {
-                                case gameCount:
-                                    result.setGameCount(Integer.parseInt(text));
-                                    infoReceived++;
-                                    break;
-                                case version:
-                                    result.setVersion(Integer.parseInt(text));
-                                    infoReceived++;
-                                    if (result.getVersion() < VERSION_TWO) {
-                                        // no automatic vs. manual distinction in version one
-                                        result.setAutomatic(false);
-                                        infoReceived++;
-                                    }
-                                    if (result.getVersion() < VERSION_THREE) {                         
-                                        // filename not stored in XML file itself until version three
-                                        result.setFilename(uri.getLastPathSegment());
-                                        infoReceived++;
-                                    }
-                                    break;
-                                case automatic:
-                                    result.setAutomatic(Boolean.parseBoolean(text));
-                                    infoReceived++;
-                                    break;
-                                case dateBackupSaved:
-                                    result.setDateSaved(Long.parseLong(text));
-                                    infoReceived++;
-                                    break;
-                                case backupFilename:
-                                    result.setFilename(text);
-                                    infoReceived++;
-                                    break;
-                            }
+        GamesBackupSummary result = new GamesBackupSummary();
+
+        int infoReceived = 0;
+
+        try (BufferedReader reader = BackupFileHelper.openBackup(contentResolver, uri)) {
+            XmlPullParserFactory parserFactory = XmlPullParserFactory.newInstance();
+            XmlPullParser parser = parserFactory.newPullParser();
+            parser.setInput(reader);
+            int parserEvent = parser.getEventType();
+            Tag tag = null;
+            String text = null;
+
+            while (parserEvent != XmlPullParser.END_DOCUMENT) {
+                parserEvent = parser.next();
+                switch (parserEvent) {
+                    case XmlPullParser.START_TAG:
+                        tag = Tag.valueOf(parser.getName());
                         break;
-                    }
-                    
-                    if (infoReceived == 5) {
-                        // this is all the info required to create a summary
-                        return result;
-                    }
+                    case XmlPullParser.TEXT:
+                        text = parser.getText();
+                        break;
+                    case XmlPullParser.END_TAG:
+                        switch (tag) {
+                            case gameCount:
+                                result.setGameCount(Integer.parseInt(text));
+                                infoReceived++;
+                                break;
+                            case version:
+                                result.setVersion(Integer.parseInt(text));
+                                infoReceived++;
+                                if (result.getVersion() < VERSION_TWO) {
+                                    // no automatic vs. manual distinction in version one
+                                    result.setAutomatic(false);
+                                    infoReceived++;
+                                }
+                                if (result.getVersion() < VERSION_THREE) {
+                                    // filename not stored in XML file itself until version three
+                                    result.setFilename(uri.getLastPathSegment());
+                                    infoReceived++;
+                                }
+                                break;
+                            case automatic:
+                                result.setAutomatic(Boolean.parseBoolean(text));
+                                infoReceived++;
+                                break;
+                            case dateBackupSaved:
+                                result.setDateSaved(Long.parseLong(text));
+                                infoReceived++;
+                                break;
+                            case backupFilename:
+                                result.setFilename(text);
+                                infoReceived++;
+                                break;
+                        }
+                    break;
                 }
-            } finally {
-                if (reader != null) {
-                    reader.close();
+
+                if (infoReceived == 5) {
+                    // this is all the info required to create a summary
+                    return result;
                 }
             }
         } catch (NumberFormatException e) {

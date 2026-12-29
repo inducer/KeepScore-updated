@@ -2,17 +2,16 @@ package com.nolanlawson.keepscore;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Calendar;
-import java.util.Date;
+
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
-import android.app.Activity;
-import android.app.AlarmManager;
+
+
 import android.app.AlertDialog;
-import android.app.PendingIntent;
+
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
@@ -128,7 +127,7 @@ public abstract class GameActivity extends SherlockActivity {
 
         setContentView(R.layout.game);
         setUpWidgets();
-        scheduleAutomaticBackup();
+        PeriodicAutomaticBackupService.schedule(this);
     }
 
     @Override
@@ -197,31 +196,6 @@ public abstract class GameActivity extends SherlockActivity {
         getSupportActionBar().hide();
     }
 
-    private void scheduleAutomaticBackup() {
-        // schedule a backup to run around 4AM the next day, to ensure that this
-        // game is saved as an XML backup when the user is probably done modifying it
-
-        Intent intent = new Intent(this, PeriodicAutomaticBackupService.class);
-        PendingIntent pendingIntent = PendingIntent.getService(this, 
-                PeriodicAutomaticBackupService.INTENT_REQUEST_CODE, intent, 
-                PendingIntent.FLAG_CANCEL_CURRENT);
-        
-        AlarmManager alarmManager = (AlarmManager) getSystemService(Activity.ALARM_SERVICE);
-
-        Calendar dateCal = Calendar.getInstance();
-        // make it tomorrow (+1 day)
-        dateCal.setTime(new Date(System.currentTimeMillis() + (1000 * 60 * 60 * 24)));
-        // Set it to 4AM
-        dateCal.set(Calendar.HOUR_OF_DAY, 4);
-        dateCal.set(Calendar.MINUTE, 0);
-        dateCal.set(Calendar.SECOND, 0);
-        dateCal.set(Calendar.MILLISECOND, 0);
-
-        log.d("Setting automatic backup for %s", dateCal);
-        
-        // Create an offset from the current time in which the alarm will go off.
-        alarmManager.set(AlarmManager.RTC_WAKEUP, dateCal.getTimeInMillis(), pendingIntent);
-    }
 
     private GameDBHelper getDbHelper() {
         if (dbHelper == null) {

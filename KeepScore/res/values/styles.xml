@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <style name="sectionHeader" parent="android:Widget.Holo.Light.TextView">
+    <style name="sectionHeader" parent="android:Widget.Material.TextView">
         <item name="android:drawableBottom">@drawable/section_header</item>
         <item name="android:drawablePadding">4dp</item>
         <item name="android:layout_marginTop">8dp</item>
@@ -11,38 +11,38 @@
         <item name="android:textSize">14sp</item>
     </style>
 
-    <style name="simpleHoloLightTextView" parent="android:Widget.Holo.Light.TextView" />
+    <style name="simpleHoloLightTextView" parent="android:Widget.Material.TextView" />
 
-    <style name="simpleHoloLightMenuItemTextView" parent="Widget.Sherlock.Light.ActionBar.TabText" />
+    <style name="DialogBarButton" parent="android:Widget.Material.Button.Borderless">
+        <item name="android:textColor">@color/emphasis</item>
+    </style>
 
-    <!-- Holo Light style buttons, image buttons, and check boxes -->
-    <style name="ButtonAppTheme" parent="android:Widget.Button">
-        <item name="android:background">@drawable/btn_default_holo_light</item>
-        <item name="android:minHeight">48dip</item>
-        <item name="android:minWidth">64dip</item>
-        <item name="android:textColor">#000000</item>
+    <style name="ButtonAppTheme" parent="android:Widget.Material.Button">
+        <item name="android:background">@drawable/button_surface</item>
+        <item name="android:stateListAnimator">@null</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:minWidth">64dp</item>
+        <item name="android:textAllCaps">false</item>
     </style>
-    
-    <style name="ImageButtonAppTheme" parent="android:Widget.ImageButton">
-	    <item name="android:background">@drawable/btn_default_holo_light</item>
+
+    <style name="ImageButtonAppTheme" parent="android:Widget.Material.ImageButton">
+        <item name="android:background">@drawable/button_surface</item>
     </style>
-    
-    <style name="CheckBoxAppTheme" parent="android:Widget.CompoundButton.CheckBox">
-        <item name="android:button">@drawable/btn_check_holo_light</item>
-    </style>
-  
-    <style name="KeepScorePopupTheme" parent="@android:style/Theme.Holo.Light.Dialog">
+
+    <style name="KeepScorePopupTheme" parent="android:Theme.Material.Light.Dialog">
+        <item name="android:colorAccent">@color/emphasis</item>
         <item name="android:buttonStyle">@style/ButtonAppTheme</item>
         <item name="android:imageButtonStyle">@style/ImageButtonAppTheme</item>
-        <item name="android:checkboxStyle">@style/CheckBoxAppTheme</item>
-	</style>
-    
-    <style name="KeepScoreMainTheme" parent="Theme.Sherlock.Light">
+    </style>
 
+    <style name="KeepScoreMainTheme" parent="android:Theme.Material.Light">
+        <item name="android:colorPrimary">@color/toolbar_surface</item>
+        <item name="android:colorPrimaryDark">@color/system_bar</item>
+        <item name="android:colorAccent">@color/emphasis</item>
+        <item name="android:navigationBarColor">@color/system_bar</item>
+        <item name="android:windowBackground">@color/app_surface</item>
         <item name="android:buttonStyle">@style/ButtonAppTheme</item>
         <item name="android:imageButtonStyle">@style/ImageButtonAppTheme</item>
-        <item name="android:checkboxStyle">@style/CheckBoxAppTheme</item>
-
-  </style>
+    </style>
 
 </resources>

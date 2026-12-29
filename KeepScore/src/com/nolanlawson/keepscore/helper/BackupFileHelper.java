@@ -1,18 +1,17 @@
 package com.nolanlawson.keepscore.helper;
 
+import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.File;
-import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.io.OutputStreamWriter;
-import java.io.UnsupportedEncodingException;
-import java.io.Writer;
+import java.nio.charset.StandardCharsets;
 import java.text.DateFormat;
 import java.text.DecimalFormat;
 import java.text.SimpleDateFormat;
@@ -29,13 +28,15 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.SortedSet;
 import java.util.TreeSet;
+import java.util.UUID;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 
 import android.content.ContentResolver;
 import android.content.Context;
+import android.database.Cursor;
 import android.net.Uri;
-import android.os.Environment;
+import android.provider.OpenableColumns;
 import android.text.TextUtils;
 
 import com.nolanlawson.keepscore.R;
@@ -45,13 +46,11 @@ import com.nolanlawson.keepscore.util.CSVUtil;
 import com.nolanlawson.keepscore.util.CollectionUtil;
 import com.nolanlawson.keepscore.util.CollectionUtil.Function;
 import com.nolanlawson.keepscore.util.Functions;
-import com.nolanlawson.keepscore.util.UtilLogger;
 
-public class SdcardHelper {
+public class BackupFileHelper {
 
     private static final int BUFFER = 0x1000; // 4K
 
-    private static final String ROOT_DIR = com.nolanlawson.keepscore.BuildConfig.SD_ROOT_DIR;
     
     // apparently this is a good format for Excel/LibreOffice
     private static final DateFormat CSV_DATE_FORMAT = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US);
@@ -70,103 +69,92 @@ public class SdcardHelper {
         XML, GZIP;
     }
     
-    /**
-     * 
-     * Location on the SD card under "/sdcard/keepscore" to save the backup file.
-     * 
-     * The "backups" folder is used for backups that the user saves either manually or automatically and
-     * wants to retrieve later.
-     * 
-     * The "shares" folder is just used for backup files that the user wants to send to someone else.  So in
-     * principle, it's temporary storage.
-     * 
-     * Ditto for the "spreadsheets" folder.
-     * 
-     * @author nolan
-     *
-     */
-    public static enum Location {
-        Backups("backups"), 
-        Shares("shares"),
-        Spreadsheets("spreadsheets")
-        ;
-        
-        private String directoryName;
-        
-        private Location(String directoryName) {
-            this.directoryName = directoryName;
-        }
-        
-        public String getDirectoryName() {
-            return directoryName;
-        }
-    }    
-
-    private static UtilLogger log = new UtilLogger(SdcardHelper.class);
-
-    public static boolean isAvailable() {
-        return Environment.getExternalStorageDirectory() != null 
-                && Environment.getExternalStorageDirectory().exists();
+    private static File automaticBackupDirectory(Context context) {
+        return new File(context.getNoBackupFilesDir(), "automatic-backups");
     }
 
-    public static File getDirectory(Location location) {
-        File rootDir = getOrCreateDir(Environment.getExternalStorageDirectory(), ROOT_DIR);
-        return getOrCreateDir(rootDir, location.getDirectoryName());
-    }
-    
-    public static boolean backupExists(String filename, Location location) {
-        File file = new File(getDirectory(location), filename);
-        return file.exists();
+    public static File[] listAutomaticBackups(Context context) {
+        File[] files = automaticBackupDirectory(context).listFiles(
+                (dir, name) -> name.endsWith(".xml.gz"));
+        return files != null ? files : new File[0];
     }
 
-    public static List<String> list(Location location) {
-        File file = getDirectory(location);
-        if (file != null) {
-            String[] filesAsArray = file.list();
-            if (filesAsArray != null) {
-                return Arrays.asList(filesAsArray);
-            }
-        }
-        return Collections.<String>emptyList();
-    }
-
-    public static String open(Uri uri, Format format, ContentResolver contentResolver) {
-        StringBuilder stringBuilder = new StringBuilder();
-        BufferedReader bufferedReader = null;
-
+    public static void saveAutomaticBackup(Context context, String filename, String xmlData)
+            throws IOException {
+        File directory = automaticBackupDirectory(context);
+        ensureDirectory(directory);
+        File temp = File.createTempFile("backup-", ".tmp", directory);
         try {
-            InputStream fileInputStream = contentResolver.openInputStream(uri);
-            if (format == Format.GZIP) { // new, gzipped format
-                fileInputStream = new GZIPInputStream(fileInputStream);
+            writeBackup(new FileOutputStream(temp), Format.GZIP, xmlData);
+            if (!temp.renameTo(new File(directory, filename))) {
+                throw new IOException("Couldn't publish automatic backup");
             }
-            InputStreamReader inputStreamReader = new InputStreamReader(fileInputStream, "UTF-8");
-            bufferedReader = new BufferedReader(inputStreamReader, BUFFER);
-
-            while (bufferedReader.ready()) {
-                stringBuilder.append(bufferedReader.readLine());
-            }
-        } catch (IOException ex) {
-            log.e(ex, "couldn't read file");
         } finally {
-            if (bufferedReader != null) {
-                try {
-                    bufferedReader.close();
-                } catch (IOException e) {
-                    log.e(e, "couldn't close buffered reader");
-                }
-            }
+            temp.delete();
         }
-        return stringBuilder.toString();
     }
 
-    /**
-     * Write  CSV file with games on the X axis and players (and basic game data) on the Y axis.
-     * 
-     * @param filename
-     * @param games
-     * @return
-     */
-    public static void saveSpreadsheet(String filename, List<Game> games, final Context context) {
+    public static File createAttachment(Context context, String filename) throws IOException {
+        // Never overwrite a file whose URI may still be granted to a previous recipient.
+        File directory = new File(new File(context.getCacheDir(), "attachments"),
+                UUID.randomUUID().toString());
+        ensureDirectory(directory);
+        return new File(directory, filename);
+    }
+
+    private static void ensureDirectory(File directory) throws IOException {
+        if (!directory.mkdirs() && !directory.isDirectory()) {
+            throw new IOException("Couldn't create " + directory);
+        }
+    }
+
+    public static String displayName(ContentResolver resolver, Uri uri) {
+        try (Cursor cursor = resolver.query(uri, new String[] { OpenableColumns.DISPLAY_NAME },
+                null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                int column = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                return column >= 0 ? cursor.getString(column) : null;
+            }
+        } catch (RuntimeException ignored) {
+            // Some document providers don't supply metadata.
+        }
+        return null;
+    }
+
+    public static BufferedReader openBackup(ContentResolver resolver, Uri uri) throws IOException {
+        InputStream raw = resolver.openInputStream(uri);
+        if (raw == null) {
+            throw new IOException("Couldn't open backup");
+        }
+        BufferedInputStream input = new BufferedInputStream(raw, BUFFER);
+        try {
+            // Document URIs and display names aren't always reliable file extensions.
+            input.mark(2);
+            boolean gzip = input.read() == 0x1f && input.read() == 0x8b;
+            input.reset();
+            InputStream decoded = gzip ? new GZIPInputStream(input) : input;
+            return new BufferedReader(new InputStreamReader(decoded, StandardCharsets.UTF_8), BUFFER);
+        } catch (IOException e) {
+            input.close();
+            throw e;
+        }
+    }
+
+    public static String readBackup(ContentResolver resolver, Uri uri) throws IOException {
+        try (BufferedReader reader = openBackup(resolver, uri)) {
+            StringBuilder xml = new StringBuilder();
+            char[] buffer = new char[BUFFER];
+            int count;
+            while ((count = reader.read(buffer)) != -1) {
+                xml.append(buffer, 0, count);
+            }
+            return xml.toString();
+        }
+    }
+
+    /** Write a CSV attachment containing games and scores. */
+    public static void saveSpreadsheet(File file, List<Game> games, final Context context)
+            throws IOException {
 
         // get all the unique player names so we can put them on the X axis
         SortedSet<String> playerNames = new TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
@@ -188,13 +176,8 @@ public class SdcardHelper {
             }
         });
         
-        File file = new File(getDirectory(Location.Spreadsheets), filename);
-        
-        BufferedWriter writer = null;
-        try {
-            writer = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(file), 
-                    "UTF-8"));
-            
+        try (BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(
+                new FileOutputStream(file), StandardCharsets.UTF_8))) {
             // write the column names
             List<String> columnNames = new ArrayList<String>(Arrays.asList(context.getResources().getStringArray(
                     R.array.share_spreadsheet_column_names)));
@@ -251,75 +234,21 @@ public class SdcardHelper {
                 }
                 writer.write(CSVUtil.convertToLine(entries));
             }
-        } catch (IOException e) {
-            log.e(e, "unexpected error");
-            throw new RuntimeException(e);
-        } finally {
-            if (writer != null) {
-                try {
-                    writer.close();
-                } catch (IOException e) {
-                    log.e(e, "unexpected error");
-                    throw new RuntimeException(e);
-                }
-            }
         }
     }
-    
-    /**
-     * Save the xml in zipped format.
-     * 
-     * @param filename
-     * @param xmlData
-     * @return
-     */
-    public static boolean save(String filename, Format format, Location location, String xmlData) {
-        File newFile = new File(getDirectory(location), filename);
-        try {
-            if (!newFile.exists()) {
-                newFile.createNewFile();
-            }
-        } catch (IOException ex) {
-            log.e(ex, "couldn't create new file");
-            return false;
+
+    public static void writeBackup(OutputStream stream, Format format, String xmlData)
+            throws IOException {
+        if (stream == null) {
+            throw new IOException("Couldn't open backup for writing");
         }
-
-        OutputStream out = null;
-        Writer writer = null;
-        try {
-
-            // specifying BUFFER gets rid of an annoying warning message in the logs
-            out = new BufferedOutputStream(new FileOutputStream(newFile, true), BUFFER);
-            if (format == Format.GZIP) {
-                out = new GZIPOutputStream(out);
-            }
-            writer = new OutputStreamWriter(out, "UTF-8");
+        try (OutputStream buffered = new BufferedOutputStream(stream, BUFFER);
+             OutputStream encoded = format == Format.GZIP ? new GZIPOutputStream(buffered) : buffered;
+             OutputStreamWriter writer = new OutputStreamWriter(encoded, StandardCharsets.UTF_8)) {
             writer.write(xmlData);
-        } catch (FileNotFoundException ex) {
-            log.e(ex, "unexpected exception");
-            return false;
-        } catch (UnsupportedEncodingException ex) {
-            log.e(ex, "unexpected exception");
-            return false;
-        } catch (IOException ex) {
-            log.e(ex, "unexpected exception");
-            return false;
-        } finally {
-            try {
-                if (writer != null) {
-                    writer.close();
-                }
-                if (out != null) {
-                    out.close();
-                }
-            } catch (IOException ex) {
-                log.e(ex, "unexpected exception");
-                return false;                
-            }
         }
-        return true;
     }
-    
+
     public static String createSpreadsheetFilename() {
         return createFilename("spreadsheet-", ".csv");
     }
@@ -356,17 +285,5 @@ public class SdcardHelper {
         stringBuilder.append(suffix);
 
         return stringBuilder.toString();
-    }
-
-    private static File getOrCreateDir(File parent, String name) {
-        File file = new File(parent, name);
-        if (!file.exists()) {
-            file.mkdir();
-        }
-        return file;
-    }
-
-    public static File getFile(String shortFilename, Location location) {
-        return new File(getDirectory(location), shortFilename);
     }
 }

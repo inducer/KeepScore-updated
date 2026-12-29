@@ -1,15 +1,21 @@
 package com.nolanlawson.keepscore;
 
+import java.io.IOException;
+import java.util.Calendar;
 import java.util.List;
 
-import android.app.IntentService;
-import android.content.Intent;
+import android.app.job.JobInfo;
+import android.app.job.JobParameters;
+import android.app.job.JobScheduler;
+import android.app.job.JobService;
+import android.content.ComponentName;
+import android.content.Context;
+import android.os.AsyncTask;
 
 import com.nolanlawson.keepscore.db.Game;
 import com.nolanlawson.keepscore.db.GameDBHelper;
-import com.nolanlawson.keepscore.helper.SdcardHelper;
-import com.nolanlawson.keepscore.helper.SdcardHelper.Format;
-import com.nolanlawson.keepscore.helper.SdcardHelper.Location;
+import com.nolanlawson.keepscore.helper.BackupFileHelper;
+import com.nolanlawson.keepscore.helper.BackupFileHelper.Format;
 import com.nolanlawson.keepscore.serialization.GamesBackup;
 import com.nolanlawson.keepscore.serialization.GamesBackupSerializer;
 import com.nolanlawson.keepscore.util.UtilLogger;
@@ -21,25 +27,64 @@ import com.nolanlawson.keepscore.util.UtilLogger;
  * @author nolan
  * 
  */
-public class PeriodicAutomaticBackupService extends IntentService {
+public class PeriodicAutomaticBackupService extends JobService {
 
-    UtilLogger log = new UtilLogger(PeriodicAutomaticBackupService.class);
-    
-    /** action to use to call this receiver */
-    public static final String INTENT_ACTION = "com.nolanlawson.keepscore.periodicbackup";
-    
-    /** random int */
-    public static final int INTENT_REQUEST_CODE = 458010910;
-    
-    public static final String SERVICE_NAME = PeriodicAutomaticBackupService.class.getSimpleName();
-    
-    public PeriodicAutomaticBackupService() {
-        super(SERVICE_NAME);
+    private static final UtilLogger log = new UtilLogger(PeriodicAutomaticBackupService.class);
+    private static final int JOB_ID = 458010910;
+    private AsyncTask<Void, Void, Void> backupTask;
+
+    static void schedule(Context context) {
+        // Request one backup after the current game is likely to have been saved.
+        Calendar tomorrow = Calendar.getInstance();
+        long now = tomorrow.getTimeInMillis();
+        tomorrow.add(Calendar.DAY_OF_YEAR, 1);
+        tomorrow.set(Calendar.HOUR_OF_DAY, 4);
+        tomorrow.set(Calendar.MINUTE, 0);
+        tomorrow.set(Calendar.SECOND, 0);
+        tomorrow.set(Calendar.MILLISECOND, 0);
+
+        JobScheduler scheduler = (JobScheduler) context.getSystemService(Context.JOB_SCHEDULER_SERVICE);
+        JobInfo job = new JobInfo.Builder(JOB_ID, new ComponentName(context, PeriodicAutomaticBackupService.class))
+                .setMinimumLatency(tomorrow.getTimeInMillis() - now)
+                .build();
+        if (scheduler.schedule(job) != JobScheduler.RESULT_SUCCESS) {
+            log.w("Couldn't schedule the automatic backup");
+        }
     }
 
     @Override
-    protected void onHandleIntent(Intent intent) {
-        String filename = SdcardHelper.createBackupFilename(Format.GZIP);
+    public boolean onStartJob(final JobParameters params) {
+        backupTask = new AsyncTask<Void, Void, Void>() {
+            @Override
+            protected Void doInBackground(Void... ignored) {
+                try {
+                    backUpGames();
+                } catch (IOException | RuntimeException e) {
+                    log.e(e, "Couldn't create the automatic backup");
+                }
+                return null;
+            }
+
+            @Override
+            protected void onPostExecute(Void ignored) {
+                backupTask = null;
+                jobFinished(params, false);
+            }
+        }.execute();
+        return true;
+    }
+
+    @Override
+    public boolean onStopJob(JobParameters params) {
+        if (backupTask != null) {
+            backupTask.cancel(false);
+            backupTask = null;
+        }
+        return true;
+    }
+
+    private void backUpGames() throws IOException {
+        String filename = BackupFileHelper.createBackupFilename(Format.GZIP);
         GameDBHelper dbHelper =  null;
         try {
             dbHelper = new GameDBHelper(this);
@@ -57,8 +102,7 @@ public class PeriodicAutomaticBackupService extends IntentService {
             gamesBackup.setGames(games);
             
             String xmlData = GamesBackupSerializer.serialize(gamesBackup);
-            SdcardHelper.save(filename, Format.GZIP, Location.Backups, xmlData);
-            
+            BackupFileHelper.saveAutomaticBackup(this, filename, xmlData);
             log.i("KeepScore backed up %d games to \"%s\".", games.size(), filename);
         } finally {
             if (dbHelper != null) {
