@@ -67,6 +67,12 @@ The original KeepScore was published on [the Google Play Store][4]; that version
 the changes from this fork. More details about the original app can be found in
 [Nolan Lawson's blog posts][10].
 
+GitHub Actions uploads both APK flavors as the `keepscore-apks` artifact on each successful
+build. Untagged builds use debug signing. Pushing a tag like `v1.5.1` builds both flavors with
+release signing and publishes them as separate downloads in a GitHub Release named after the tag.
+See [release signing setup](documentation/release-signing.md) before pushing a release tag.
+Release APKs cannot update a Play Store or debug build signed with a different key.
+
 Build it yourself
 ------------------
 
